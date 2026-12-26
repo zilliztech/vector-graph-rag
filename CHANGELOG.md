@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixes
+
+- Keep entity and relation names written in non-Latin scripts (Chinese, Cyrillic, Arabic, Devanagari, Thai, ...). Phrase normalization previously turned them into empty strings, so all such entities merged into one entity named "" and all such relations into one blank relation. Normalization of ASCII text and accented Latin letters is unchanged. Rebuild existing knowledge bases with non-Latin content to separate the merged entities.
+
 ## 0.4.1
 
 ### Fixes

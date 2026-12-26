@@ -5,6 +5,7 @@ Triplet extraction using LLM prompt engineering.
 import json
 import logging
 import re
+import unicodedata
 from typing import List, Optional
 
 from openai import OpenAI
@@ -20,18 +21,61 @@ from vector_graph_rag.observability import start_span
 logger = logging.getLogger(__name__)
 
 
+def _is_latin(char: str) -> bool:
+    """Whether a character is a Latin letter or a compatibility form of one."""
+    if ord(char) < 0x370:  # Latin-1, Latin Extended-A/B, IPA, modifiers
+        return True
+    base = unicodedata.normalize("NFKD", char)[0]
+    return ord(base) < 0x370 or "LATIN" in unicodedata.name(base, "")
+
+
 def processing_phrases(phrase: str) -> str:
     """
     Preprocess phrases for normalization.
-    Same as HippoRAG's processing_phrases function.
 
-    Replaces all non-alphanumeric characters (including apostrophes,
-    commas, hyphens, accented characters) with spaces.
+    The phrase is lowercased, every character that is not kept is replaced
+    with a space, and the result is stripped. Each character maps to exactly
+    one output character, so word boundaries are preserved.
+
+    Kept:
+        - ASCII letters, ASCII digits and the space.
+        - Letters and decimal digits of non-Latin scripts (Chinese, Cyrillic,
+          Arabic, Devanagari, Thai, Greek, ...), and the combining marks that
+          follow them, such as Hindi and Thai vowel signs.
+
+    Replaced with a space:
+        - All other ASCII characters (apostrophes, commas, hyphens, ...).
+        - Accented and other non-ASCII Latin letters, precomposed or
+          decomposed, and compatibility forms of Latin letters and ASCII
+          digits (ligatures, fullwidth, superscript, ...).
+        - All punctuation, symbols and whitespace other than the space,
+          including non-Latin punctuation such as "、" and "。".
+
+    For ASCII and Latin text the output is the same as HippoRAG's
+    processing_phrases, ``re.sub(r"[^A-Za-z0-9 ]", " ", phrase.lower())``.
     """
     if not phrase:
         return ""
-    # Replace all non-alphanumeric characters with space, convert to lowercase, strip
-    return re.sub(r"[^A-Za-z0-9 ]", " ", phrase.lower()).strip()
+    phrase = phrase.lower()
+    if phrase.isascii():
+        # Replace all non-alphanumeric characters with space, strip
+        return re.sub(r"[^A-Za-z0-9 ]", " ", phrase).strip()
+
+    chars = []
+    keep_marks = False  # whether combining marks attach to a kept letter
+    for char in phrase:
+        if char.isascii():
+            keep = char == " " or char.isalnum()
+            keep_marks = False
+        else:
+            category = unicodedata.category(char)
+            if category[0] == "M":
+                keep = keep_marks
+            else:
+                keep = (category[0] == "L" or category == "Nd") and not _is_latin(char)
+                keep_marks = keep
+        chars.append(char if keep else " ")
+    return "".join(chars).strip()
 
 
 # System prompt for triplet extraction
