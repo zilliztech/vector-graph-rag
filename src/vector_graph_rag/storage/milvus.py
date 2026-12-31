@@ -12,6 +12,7 @@ Users should interact with passages through the Graph abstraction layer.
 
 import logging
 import re
+import sys
 import uuid
 from typing import Any, Dict, Iterator, List, Optional
 
@@ -30,6 +31,21 @@ _FIELD_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 def generate_id() -> str:
     """Generate a unique ID using UUID4."""
     return str(uuid.uuid4())
+
+
+def _connect_milvus(uri: str, token: Optional[str], db_name: Optional[str]) -> MilvusClient:
+    """Open a shared or temporary client with the same backend requirements."""
+    if sys.platform == "win32" and "://" not in uri and uri.endswith(".db"):
+        raise ValueError(
+            "Milvus Lite is unavailable on Windows. Set milvus_uri to a Milvus server "
+            "or Zilliz Cloud endpoint, for example http://localhost:19530."
+        )
+    kwargs: Dict[str, Any] = {"uri": uri}
+    if token:
+        kwargs["token"] = token
+    if db_name:
+        kwargs["db_name"] = db_name
+    return MilvusClient(**kwargs)
 
 
 class MilvusStore:
@@ -62,14 +78,9 @@ class MilvusStore:
         self.settings = settings or get_settings()
         self.embedding_model = embedding_model or EmbeddingModel(settings=self.settings)
 
-        # Initialize Milvus client
-        client_kwargs: Dict[str, Any] = {"uri": self.settings.milvus_uri}
-        if self.settings.milvus_token:
-            client_kwargs["token"] = self.settings.milvus_token
-        if self.settings.milvus_db:
-            client_kwargs["db_name"] = self.settings.milvus_db
-
-        self.client = MilvusClient(**client_kwargs)
+        self.client = _connect_milvus(
+            self.settings.milvus_uri, self.settings.milvus_token, self.settings.milvus_db
+        )
 
         # Collection names with optional prefix
         prefix = f"{self.settings.collection_prefix}_" if self.settings.collection_prefix else ""
@@ -1323,14 +1334,7 @@ class MilvusStore:
             - passage_collection: Passage collection name
             - has_all_collections: Whether all 3 collections exist
         """
-        # Create a temporary client
-        client_kwargs: Dict[str, Any] = {"uri": milvus_uri}
-        if milvus_token:
-            client_kwargs["token"] = milvus_token
-        if milvus_db:
-            client_kwargs["db_name"] = milvus_db
-
-        client = MilvusClient(**client_kwargs)
+        client = _connect_milvus(milvus_uri, milvus_token, milvus_db)
 
         # List all collections
         with start_span(
@@ -1398,14 +1402,7 @@ class MilvusStore:
         Returns:
             True if at least one collection was deleted, False otherwise.
         """
-        # Create a temporary client
-        client_kwargs: Dict[str, Any] = {"uri": milvus_uri}
-        if milvus_token:
-            client_kwargs["token"] = milvus_token
-        if milvus_db:
-            client_kwargs["db_name"] = milvus_db
-
-        client = MilvusClient(**client_kwargs)
+        client = _connect_milvus(milvus_uri, milvus_token, milvus_db)
 
         # Collection names for this graph
         entity_col = f"{graph_name}_{entity_suffix}"

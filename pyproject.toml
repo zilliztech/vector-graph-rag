@@ -23,7 +23,7 @@ classifiers = [
 
 dependencies = [
     "pymilvus>=2.4.0,<2.6.10",
-    "milvus-lite>=2.4.0,<3",
+    "milvus-lite>=2.4.0,<3; sys_platform != 'win32'",
     "numpy>=1.24.0",
     "scipy>=1.10.0",
     "openai>=1.66.0",
@@ -35,7 +35,7 @@ dependencies = [
     "tenacity>=8.2.0",
     "langchain-core>=0.3.0",
     "python-multipart>=0.0.22",
-    "setuptools<71",  # Required for pkg_resources used by milvus-lite
+    "setuptools<71; sys_platform != 'win32'",  # pkg_resources for Milvus Lite
 ]
 
 [project.optional-dependencies]
