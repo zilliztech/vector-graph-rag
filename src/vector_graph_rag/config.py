@@ -173,6 +173,10 @@ class Settings(BaseSettings):
     )
 
     # Milvus Settings
+    milvus_link_arrays: bool = Field(
+        default=False,
+        description="Store graph links in separate Milvus ARRAY fields for high-degree nodes.",
+    )
     milvus_uri: str = Field(
         default="./vector_graph_rag.db",
         description="Milvus connection URI (file path for Milvus Lite, or server URI)",

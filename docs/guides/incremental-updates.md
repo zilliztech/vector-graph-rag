@@ -241,6 +241,36 @@ result = rag.query(
 )
 ```
 
+## High-degree nodes on Milvus
+
+If many sources mention the same entity, its accumulated relation and passage
+IDs can exceed the dynamic JSON field's byte limit. On a Milvus server with
+[VARCHAR array support](https://milvus.io/docs/v2.6.x/array_data_type.md),
+opt into separate link columns **before** creating the graph:
+
+```python
+from vector_graph_rag import Settings, VectorGraphRAG
+
+rag = VectorGraphRAG(settings=Settings(
+    milvus_uri="http://localhost:19530",
+    collection_prefix="notes_v2",
+    milvus_link_arrays=True,
+))
+```
+
+The equivalent environment setting is `VGRAG_MILVUS_LINK_ARRAYS=true`.
+Set it consistently for all writers. The default remains dynamic metadata.
+To switch an existing installation, use a fresh prefix, ingest the original
+sources, and verify retrieval before switching readers. Enabling the setting
+does not convert or drop existing collections.
+
+Each link list can hold up to 4,096 IDs of up to 64 bytes each. Passage
+metadata such as `source` is still dynamic and subject to the JSON size
+limit. Longer lists raise an error rather than dropping links needed by
+traversal or source deletion. As with other write errors, a multi-batch
+update can be partially applied. This layout is for bounded graphs and does
+not provide unlimited fan-out.
+
 ## Initial Bulk Load
 
 For a first-time corpus load, you can either use `rebuild_documents()` or call
