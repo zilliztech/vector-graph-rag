@@ -24,6 +24,8 @@ from vector_graph_rag.storage.embeddings import EmbeddingModel
 
 logger = logging.getLogger(__name__)
 
+_LINK_CAPACITY = 4096
+
 _FIELD_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -156,6 +158,59 @@ class MilvusStore:
 
         return records_by_text
 
+    def _link_fields(self, collection_name: str) -> tuple[str, ...]:
+        """Links stored separately from dynamic metadata on opted-in collections."""
+        if not self.settings.milvus_link_arrays:
+            return ()
+        return {
+            self.entity_collection: ("relation_ids", "passage_ids"),
+            self.relation_collection: ("entity_ids", "passage_ids"),
+            self.passage_collection: ("entity_ids", "relation_ids"),
+        }[collection_name]
+
+    def _prepare_links(
+        self, collection_name: str, records: List[Dict[str, Any]]
+    ) -> List[Dict[str, Any]]:
+        fields = self._link_fields(collection_name)
+        if not fields:
+            return records
+
+        prepared = []
+        for record in records:
+            row = record.copy()
+            for name in fields:
+                links = row.setdefault(name, [])
+                if len(links) > _LINK_CAPACITY:
+                    raise ValueError(
+                        f"{collection_name}.{name} for {row['id']!r} has {len(links)} links; "
+                        f"Milvus ARRAY capacity is {_LINK_CAPACITY}. Links cannot be truncated "
+                        "without breaking graph traversal and source deletion."
+                    )
+            prepared.append(row)
+        return prepared
+
+    def _check_link_schema(self, collection_name: str) -> None:
+        """Never silently reuse a dynamic-only collection in array mode."""
+        fields = self._link_fields(collection_name)
+        if not fields:
+            return
+
+        schema = self.client.describe_collection(collection_name=collection_name)
+        by_name = {field["name"]: field for field in schema["fields"]}
+        for name in fields:
+            field = by_name.get(name, {})
+            params = field.get("params", {})
+            if (
+                field.get("type") != DataType.ARRAY
+                or field.get("element_type") != DataType.VARCHAR
+                or int(params.get("max_capacity", 0)) < _LINK_CAPACITY
+                or int(params.get("max_length", 0)) < 64
+            ):
+                raise ValueError(
+                    f"{collection_name}.{name} is incompatible with milvus_link_arrays. "
+                    "Use a new collection_prefix and re-ingest the original sources."
+                )
+
     def _upsert_records(
         self,
         collection_name: str,
@@ -177,7 +232,7 @@ class MilvusStore:
             for batch_records in self._batch_items(records):
                 self.client.upsert(
                     collection_name=collection_name,
-                    data=batch_records,
+                    data=self._prepare_links(collection_name, batch_records),
                 )
 
     def _upsert_entity_records(self, records: List[Dict[str, Any]]) -> None:
@@ -200,6 +255,7 @@ class MilvusStore:
             if drop_existing:
                 self.client.drop_collection(collection_name)
             else:
+                self._check_link_schema(collection_name)
                 return
 
         dim = dimension or self.embedding_model.dimension
@@ -212,6 +268,15 @@ class MilvusStore:
         schema.add_field(field_name="id", datatype=DataType.VARCHAR, max_length=64, is_primary=True)
         schema.add_field(field_name="vector", datatype=DataType.FLOAT_VECTOR, dim=dim)
         schema.add_field(field_name="text", datatype=DataType.VARCHAR, max_length=65535)
+
+        for name in self._link_fields(collection_name):
+            schema.add_field(
+                field_name=name,
+                datatype=DataType.ARRAY,
+                element_type=DataType.VARCHAR,
+                max_length=64,
+                max_capacity=_LINK_CAPACITY,
+            )
 
         # Build index params
         index_params = self.client.prepare_index_params()
@@ -338,7 +403,10 @@ class MilvusStore:
                         if idx < len(metadatas):
                             data.update(metadatas[idx])
 
-                self.client.insert(collection_name=collection_name, data=batch_data)
+                self.client.insert(
+                    collection_name=collection_name,
+                    data=self._prepare_links(collection_name, batch_data),
+                )
 
     def _insert_entities(
         self,
@@ -940,7 +1008,7 @@ class MilvusStore:
         ):
             self.client.upsert(
                 collection_name=self.entity_collection,
-                data=[update_data],
+                data=self._prepare_links(self.entity_collection, [update_data]),
             )
         return True
 
@@ -1030,7 +1098,7 @@ class MilvusStore:
         ):
             self.client.upsert(
                 collection_name=self.relation_collection,
-                data=[update_data],
+                data=self._prepare_links(self.relation_collection, [update_data]),
             )
         return True
 
@@ -1097,7 +1165,7 @@ class MilvusStore:
         ):
             self.client.upsert(
                 collection_name=self.passage_collection,
-                data=[update_data],
+                data=self._prepare_links(self.passage_collection, [update_data]),
             )
         return True
 
