@@ -32,7 +32,7 @@
 - **No Graph Database Required** — Pure vector search with Milvus, no Neo4j or other graph databases needed
 - **Configurable Reranking** — Single-pass generative reranking or two-stage Jev relation and passage scoring
 - **Knowledge-Intensive Friendly** — Optimized for domains with dense factual content: legal, finance, medical, literature, etc.
-- **Zero Configuration** — Uses Milvus Lite by default, works out of the box with a single file
+- **Zero Configuration** — Uses a single Milvus Lite file by default on Linux and macOS
 - **Multi-hop Reasoning** — Subgraph expansion enables complex multi-hop question answering
 - **State-of-the-Art Performance** — Two-stage Jev leads the compared baselines on MuSiQue and 2Wiki and reaches the quality–latency Pareto frontier. See the [latest results](evaluation/jev/README.md) and [historical three-dataset evaluation](docs/evaluation.md#historical-results).
 
@@ -43,6 +43,18 @@ pip install vector-graph-rag
 # or
 uv add vector-graph-rag
 ```
+
+**Windows:** The standard installation uses the PyMilvus client without Milvus Lite.
+Pass a Milvus server URI or a Zilliz Cloud endpoint instead of a local `.db` path:
+
+```python
+from vector_graph_rag import VectorGraphRAG
+
+rag = VectorGraphRAG(milvus_uri="http://localhost:19530")
+```
+
+This example assumes a reachable Milvus server. For a local `.db` file, run
+the package on Linux or macOS.
 
 <details>
 <summary><b>With document loaders (PDF, DOCX, web pages)</b></summary>
@@ -300,7 +312,7 @@ See [Evaluation Results](evaluation/jev/README.md) for the gains over relation-o
 
 Just change `milvus_uri` to switch between deployment modes:
 
-**Milvus Lite** (default) — zero config, single-process, data stored in a local file. Great for prototyping and small datasets:
+**Milvus Lite** (default on Linux and macOS) — zero config, single-process, data stored in a local file. Great for prototyping and small datasets:
 
 ```python
 rag = VectorGraphRAG(milvus_uri="./my_graph.db")  # just works
